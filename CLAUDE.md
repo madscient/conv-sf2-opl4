@@ -61,6 +61,8 @@ py tools/compare_player.py IMAGE --bin DIR ...
 
 ## 気をつけること
 
+- ymfm の AWM の誤り（`doc/STATUS.md`）が直った版の YMFMEngine を使うときは、`tools/render.py` の `chip_speed` と
+  `tools/compare_player.py` の `as_ymfm()` から、直った違いを外す。残すと、二重に打ち消して外れになる
 - 間引き（`build._reduce()`）は、手動の指定のうち「残す」「外す」だけで決める。ループや周波数の指定を見せない
 - ライセンスは MIT。openMSX など GPL のソースは、挙動を確かめるために読むだけにする。コードや表を写さない。
   ほかのソフトウェアから取り込んだら `THIRD-PARTY-NOTICES.md` に足す

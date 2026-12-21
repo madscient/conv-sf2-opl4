@@ -103,7 +103,8 @@ SF2 → 像の変換、像の書式 1.0、FITOM_X 用の JSON、画面（選ぶ�
 - **FITOM_X：`ram` の像は、FITOM_X の `2d2eb19` から鳴らせる。** `samplezonebank.json` の一番上の `wave_table_header`
   （レジスタ 02h の bit4-2 の値。ram の像は 4）を見て、384 番以降の波形を書く直前に 02h を合わせる。bit1 は 0 に固定で、
   MoonSound はこれでよい（openMSX の `MSXMoonSound.cc` の読解。実機では未確認）。実機の RAM へ書き込む手段はまだ無い
-- **FITOM_X・FitomEmuIF：Windows で、音色バンク・像・カタログのパスに日本語があると、エラーを出さずに無音になる。**
-  確認済み（`fitom_render` で、日本語を 1 か所ずつ入れて鳴らした）。直ったら README の注意を消す
+- **FITOM_X・FitomEmuIF：Windows で、音色バンク・像・カタログのパスに日本語があると、エラーを出さずに無音になるか、
+  異常終了する。** 確認済み（`fitom_render` で、日本語を 1 か所ずつ入れて鳴らした。異常終了するかはフォルダの名前による）。
+  FITOM_X の側で原因（UTF-8 を CP932 として読む）と直し方が分かっている。直ったら README の注意を消す
 - **FMEngineTest：** `build/bin/Release` に、外部メモリの関数を持たない古い YMFMEngine.dll があることがある。像を渡しても、
   エラーを出さずに無音になる。`tools/render.py` はこの版を飛ばす

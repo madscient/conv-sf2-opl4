@@ -2,6 +2,19 @@
 
 このリポジトリのライセンスは MIT です（[LICENSE](LICENSE)）。次のものは、それぞれのライセンスに従います。
 
+## 導入のときに取得するもの
+
+`setup.cmd`・`setup.sh` が、それぞれの配布元から利用者の PC に直接取得します。このリポジトリには含まれていません。
+
+| 名前 | ライセンス | 配布元 |
+|---|---|---|
+| uv | MIT または Apache-2.0 | <https://github.com/astral-sh/uv> |
+| Python | PSF License ほか | <https://github.com/astral-sh/python-build-standalone> |
+| NumPy | BSD-3-Clause ほか | <https://pypi.org/project/numpy/> |
+| PySide6（Qt） | LGPL-3.0、GPL-2.0、GPL-3.0 のどれか。このツールは LGPL-3.0 で使う | <https://pypi.org/project/PySide6-Essentials/> |
+| sounddevice（PortAudio） | MIT | <https://pypi.org/project/sounddevice/> |
+| cffi、pycparser | MIT-0、BSD-3-Clause | <https://pypi.org/project/cffi/>、<https://pypi.org/project/pycparser/> |
+
 ## このリポジトリに一部を取り込んでいるもの
 
 ### ymfm

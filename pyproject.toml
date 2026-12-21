@@ -1,0 +1,14 @@
+[project]
+name = "sf2opl4"
+version = "0.1.0"
+description = "SoundFont 2 を OPL4 (YMF278B) の AWM の波形の像に変換する"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = ["numpy>=2.0"]
+
+[project.optional-dependencies]
+gui = ["PySide6-Essentials>=6.8", "sounddevice>=0.5"]
+
+[tool.uv]
+package = false

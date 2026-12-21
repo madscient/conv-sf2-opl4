@@ -31,7 +31,8 @@ class Source:
 
     def __post_init__(self):
         self.pcm, self.loop = shape(self.full, *self.original, self.edit)
-        head = self.pcm[:int(self.rate)]
+        # 重ねの順はこの値で決まる。手動の指定で順が入れ替わらないように、SF2 のままの範囲で測る
+        head = self.full[:min(int(self.rate), self.original[0])]
         self.db = 10 * math.log10(max((head ** 2).mean(), 1e-3)) if len(head) else -60
 
 
@@ -57,7 +58,8 @@ class PresetGrid:
     original: np.ndarray = None     # 間引く前の grid
 
     def __post_init__(self):
-        self.original = self.grid
+        if self.original is None:
+            self.original = self.grid
 
     @property
     def drum(self):

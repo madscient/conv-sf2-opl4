@@ -187,8 +187,8 @@ class Building(unittest.TestCase):
     def test_long_sample_is_brought_under_the_limit(self):
         b, _ = convert(simple([[(SAMPLE, 0)]], [('long', sine(150000, 100), 44100, 60, 0, (0, 0), 1, 0)]))
         d, = b.data.values()
-        self.assertLessEqual(len(d.pcm), 65535)
-        self.assertAlmostEqual((len(d.pcm) - 64) / d.rate, 150000 / 44100, delta=0.01)
+        self.assertLessEqual(d.length, 65535)
+        self.assertAlmostEqual((d.length - 64) / d.rate, 150000 / 44100, delta=0.01)
 
 
 class Format(unittest.TestCase):

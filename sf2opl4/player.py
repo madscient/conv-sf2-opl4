@@ -112,9 +112,7 @@ def note(plan, preset, key, velocity, original=False):
     original なら、標本化周波数を下げる前・符号化する前の波形で鳴らす。音程・音量・エンベロープは同じにする。
     """
     out = []
-    for z in plan.zones(preset):
-        if not (z.key[0] <= key <= z.key[1] and z.vel[0] <= velocity <= z.vel[1]):
-            continue
+    for z in plan.zones(preset, key, velocity):
         source = plan.order[z.wave].source
         pitch = (key - 60) * 128 * z.key_scaling / 100 + 60 * 128 + z.pitch_offset
         level = min(max(z.tone_attenuate - 8 + level_of(velocity), 0), 126)
@@ -131,4 +129,4 @@ def make_voice(source, data, bits, regs, pitch, level, pan=0, original=False):
     if original:
         return Voice(source.pcm, source.loop, pitch + 0x600 * np.log2(source.rate / data.rate), regs,
                      level - data.gain_steps, pan)
-    return Voice(awm.decode(data.encoded, bits, len(data.pcm)).astype(float), data.loop, pitch, regs, level, pan)
+    return Voice(awm.decode(data.encoded, bits, data.length).astype(float), data.loop, pitch, regs, level, pan)

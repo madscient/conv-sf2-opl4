@@ -14,7 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
 import make_sf2
-from sf2opl4 import awm, build, edit, image, player, sf2
+from sf2opl4 import build, edit, image, player, sf2
 from sf2opl4.edit import WaveEdit
 from sf2opl4.project import Project, ProjectError, Settings
 from test_convert import INST, KEYS, MODES, SAMPLE, simple, sine
@@ -73,6 +73,17 @@ class Editing(unittest.TestCase):
         covered = sorted(k for z in p.zones((128, 0)) for k in range(z.key[0], z.key[1] + 1))
         self.assertEqual(covered, [*range(48, 60), *range(72, 84)])
 
+    def test_preset_left_without_sound_is_not_written(self):
+        samples = [(n, sine(4000, p), 44100, 60, 0, (400, 3600), 1, 0) for n, p in (('x', 100), ('y', 80))]
+        f = sf2.SoundFont(make_sf2.build(samples, [(n, [[(MODES, 1), (SAMPLE, i)]]) for i, n in enumerate('ab')],
+                                         [(0, i, f'p{i}', [[(INST, i)]]) for i in range(2)]))
+        ids = list(build.plan(f, f.presets, build.Options()).sources)
+        layout = image.LAYOUTS['rom']
+        p = build.plan(f, f.presets, build.Options(), {ids[0]: WaveEdit(drop=True)})
+        got = image.read(image.write(p.bank(), layout, image.info_text([])))
+        self.assertEqual([q['name'] for q in got['programs']], ['p1'])
+        self.assertTrue(any('p0' in line for line in p.report))
+
     def test_dropping_everything_is_an_error(self):
         with self.assertRaises(build.BuildError):
             planned(three(bank=128), {i: WaveEdit(drop=True) for i in self.ids})
@@ -83,6 +94,26 @@ class Editing(unittest.TestCase):
             p = planned(three(), {i: WaveEdit(keep=True)}, wave_limit=1, fit=True)
             self.assertEqual([w.source.id for w in p.order], [i])
         self.assertEqual(len(full.order), 3)
+
+    def test_editing_one_wave_does_not_change_what_is_thinned(self):
+        rng = np.random.default_rng(3)
+        samples = [(f'n{i}', rng.integers(-9000, 9000, 20000).tolist(), 44100, 30 + 5 * i, 0, (100, 19900), 1, 0)
+                   for i in range(12)]
+        f = sf2.SoundFont(simple([[(KEYS, (28 + 5 * i, 32 + 5 * i)), (MODES, 1), (SAMPLE, i)] for i in range(12)], samples))
+        o = build.Options(capacity=150000, overhead=lambda *_: 8000, fit=True)
+        plain = build.plan(f, f.presets, o)
+        used = [w.source.id for w in plain.order]
+        self.assertLess(len(used), 12)
+        # 1 つを短くすると、空いた場所はほかの波形の周波数に回る
+        cut = build.plan(f, f.presets, o, {used[0]: WaveEdit(loop=(100, 1000))})
+        self.assertEqual([w.source.id for w in cut.order], used)
+        self.assertGreater(sum(cut.fractions.values()), sum(plain.fractions.values()))
+        self.assertTrue(cut.fits)
+        # 途中の計算を使い回しても、使い回さなくても同じ
+        cache = {}
+        build.plan(f, f.presets, o, None, cache=cache)
+        again = build.plan(f, f.presets, o, {used[0]: WaveEdit(loop=(100, 1000))}, cache=cache)
+        self.assertEqual({s.id: x for s, x in again.fractions.items()}, {s.id: x for s, x in cut.fractions.items()})
 
     def test_plan_reports_overflow_without_raising(self):
         p = planned(three(), wave_limit=2)

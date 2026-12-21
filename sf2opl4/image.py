@@ -100,7 +100,7 @@ def write(bank, layout, info):
         raise ImageError(f'像が {size} バイトになり、枠の {layout.capacity} を超えた')
 
     table = b''.join(awm.header(bank.bits, layout.base + offset[w.source], bank.data[w.source].loop,
-                                len(bank.data[w.source].pcm), w.regs) for w in bank.waves)
+                                bank.data[w.source].length, w.regs) for w in bank.waves)
     block = BLOCK.pack(MAGIC, *VERSION, BLOCK.size, start - layout.block, layout.base, layout.first_wave, count,
                        size, len(chunks), 0)
     return table.ljust(layout.block, b'\0') + block + entries + body + data

@@ -5,3 +5,4 @@ __pycache__/
 *.rom
 *.bin
 *.wav
+/.runtime/

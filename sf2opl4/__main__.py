@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import build, image, sf2
 from .project import SUFFIX, Project, ProjectError, Settings
+from .zones import MAX_LAYERS
 
 
 def _size(text):
@@ -95,7 +96,9 @@ def dump(a):
 
 def main():
     for s in (sys.stdout, sys.stderr):
-        s.reconfigure(encoding='utf-8')
+        # コンソールの無い pythonw では None になる
+        if s is not None:
+            s.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser(prog='sf2opl4', description='SF2 を OPL4 (YMF278B) の波形の像に変換する')
     sub = ap.add_subparsers(required=True, metavar='コマンド')
 
@@ -110,7 +113,7 @@ def main():
     c.add_argument('--fit', action='store_true', help='枠に収まらないとき、音色の作りを間引いて収める')
     c.add_argument('--bits', type=int, choices=(8, 12, 16), help='波形のビット数。既定は 12')
     c.add_argument('--max-rate', type=int, metavar='HZ', help='波形の標本化周波数の上限')
-    c.add_argument('--max-layers', type=int, choices=range(1, build.MAX_LAYERS + 1), metavar='数',
+    c.add_argument('--max-layers', type=int, choices=range(1, MAX_LAYERS + 1), metavar='数',
                    help='同時に鳴らす波形の重ねの上限')
     c.add_argument('--single-velocity', action='store_true', help='ベロシティによる波形の切り替えをやめる')
     c.add_argument('--attenuation-scale', type=float, metavar='倍率',

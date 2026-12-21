@@ -4,15 +4,16 @@ plan() が、どの音をどの標本化周波数で入れるかまでを決め�
 割り当てを見るだけなら速い。Plan.bank() が波形を作って符号化する。
 """
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from . import awm, envelope
+from .edit import WaveEdit
 from .rates import MIN_LOOP, Rates
 from .reduce import SINGLE_VELOCITY, Waves, drop_by_hand, limit_layers, reduce, single_velocity
 from .resample import geometry, resample
-from .zones import DRUM_BANK, MAX_LAYERS, Reader  # noqa: F401  （コマンドと画面が使う）
+from .zones import Reader
 
 # FITOM_X と ALSA は、補正の後の Total Level から常に 8 を引く。それを見込んで足しておく
 VOLUME_BOOST = 8
@@ -40,7 +41,7 @@ class Options:
 @dataclass(eq=False)
 class Data:
     """符号化を済ませた波形データ"""
-    pcm: np.ndarray
+    length: int             # サンプル数
     loop: int
     rate: float
     gain_steps: int         # 波形を大きくした量（TL の段数）
@@ -88,7 +89,7 @@ class Bank:
 class Plan:
     """どの音をどう入れるかの決定。data() と bank() を呼ぶまで、波形は作らない"""
 
-    def __init__(self, options, grids, waves, sources, fractions, size, limit, loss, report):
+    def __init__(self, options, grids, waves, sources, fractions, size, limit, loss, report, cache):
         self.options, self.grids, self.waves = options, grids, waves
         self.sources = sources          # {Source.id: Source}。間引かれた音も含む
         self.fractions = fractions      # 使う音だけの {Source: 標本化周波数の倍率}
@@ -96,7 +97,7 @@ class Plan:
         self.loss, self.report = loss, report
         self.order = sorted(waves.weight, key=lambda w: (w.source.name, w.source.root, -waves.weight[w]))
         self.number = {w: i for i, w in enumerate(self.order)}
-        self._data, self._regs, self._records = {}, {}, None
+        self._cache, self._regs, self._records = cache, {}, None
 
     @property
     def fits(self):
@@ -111,9 +112,7 @@ class Plan:
         return round(awm.pitch_of_rate(self.rate(zone.source)) - 60 * 128 + zone.tune)
 
     def data(self, source):
-        if source not in self._data:
-            self._data[source] = encode(source, self.fractions[source], self.options.bits)
-        return self._data[source]
+        return encoded(source, self.fractions[source], self.options.bits, self._cache)
 
     def _layout(self):
         """[(PresetGrid, [(段, ノートの範囲, ベロシティの範囲, 鳴らし方)])]。鳴らし方は (波形, 音程, 追従, 減衰, 定位, 排他)"""
@@ -152,11 +151,14 @@ class Plan:
             self._regs[number] = envelope.registers(self.order[number].env, list(pitch), pitch.__getitem__)
         return self._regs[number]
 
-    def zones(self, preset):
-        """1 つの音色のゾーンの列。音量を決めるのに、その音色の波形だけを作る"""
+    def zones(self, preset, key=None, velocity=None):
+        """1 つの音色のゾーンの列。key と velocity を渡すと、そのとき鳴るものだけ。音量を決めるのに、返すゾーンの波形を作る"""
+        wanted = key, velocity
         p, records = next(r for r in self._layout() if (r[0].bank, r[0].prog) == preset)
         out = []
         for layer, key, vel, (wave, offset, scale, level, pan, exclusive) in records:
+            if any(x is not None and not a <= x <= b for x, (a, b) in zip(wanted, (key, vel))):
+                continue
             level += self.data(self.order[wave].source).gain_steps + VOLUME_BOOST
             out.append(ZoneRecord(layer, key, vel, wave, offset, scale, level, 254, pan, exclusive))
         return sorted(out, key=lambda r: (r.layer, r.key, r.vel))
@@ -164,9 +166,10 @@ class Plan:
     def bank(self, tick=lambda: None):
         if not self.fits:
             raise BuildError(_over(self))
+        data = {}
         for s in self.fractions:
             tick()
-            self.data(s)
+            data[s] = self.data(s)
         programs, clipped = [], 0
         for p in self.grids:
             zones = self.zones((p.bank, p.prog))
@@ -178,7 +181,7 @@ class Plan:
         if clipped:
             report.append(f'減衰が TL の幅を超えたので、127 で止めたゾーン: {clipped}')
         waves = [WaveRecord(w.source, self.registers(i)) for i, w in enumerate(self.order)]
-        return Bank(programs, waves, {s: self._data[s] for s in self.fractions}, self.options.bits, report)
+        return Bank(programs, waves, data, self.options.bits, report)
 
 
 def _state(waves, sources, size):
@@ -194,13 +197,24 @@ def _over(plan):
     return f'{how}: {_state(len(plan.order), len(plan.fractions), plan.size)}。{frame}。\n{advice}'
 
 
-def plan(font, presets, options, edits=None, tick=lambda: None, cache=None):
-    """presets の音色を入れる計画を立てる。枠に収まらなくても返すので、Plan.fits を見る
+def _weights(waves):
+    out = {}
+    for w, x in waves.weight.items():
+        out[w.source] = out.get(w.source, 0) + x
+    return out
 
-    edits は {Source.id: edit.WaveEdit}。tick は途中で何度も呼ばれる。例外を投げれば、そこで中止できる。
-    cache に同じ辞書を渡し続けると、重い計算を計画の間で使い回す。
-    """
-    reader = Reader(font, options.attenuation_scale, edits or {})
+
+@dataclass(eq=False)
+class _Reduced:
+    waves: Waves
+    sources: dict
+    limit: int              # 波形データに使えるバイト数。0 なら無制限
+    report: list
+
+
+def _reduce(font, presets, options, marks, tick, cache):
+    """SF2 を読み、枠に収まるまで間引く。marks は {Source.id: WaveEdit} で、残す・外すの印だけを見る"""
+    reader = Reader(font, options.attenuation_scale, marks)
     grids = []
     for p in presets:
         tick()
@@ -222,6 +236,9 @@ def plan(font, presets, options, edits=None, tick=lambda: None, cache=None):
         report.append(f'手動で外した音: {name}' + ('（隣の鍵域の音で代用）' if replaced else '（代わりが無いので鳴らない）'))
     if not waves.count:
         raise BuildError('手動で全部の音を外したので、入れるものが無い')
+    for g in [g for g in grids if (g.grid < 0).all()]:
+        grids.remove(g)         # waves.presets と同じ列
+        report.append(f'鳴る音が無くなったので入れない音色: {g.bank}:{g.prog} {g.name}')
 
     def data_limit():
         if not options.capacity:
@@ -229,26 +246,19 @@ def plan(font, presets, options, edits=None, tick=lambda: None, cache=None):
         zones = sum(len(rectangles(layer)) for p in grids for layer in p.grid)
         return max(options.capacity - options.overhead(len(grids), zones, min(waves.count, options.wave_limit)), 1)
 
-    def weights():
-        out = {}
-        for w, x in waves.weight.items():
-            tick()
-            out[w.source] = out.get(w.source, 0) + x
-        return out
-
     def natural():
-        return rates.allocate(weights(), 0)
+        tick()
+        return rates.allocate(_weights(waves), 0)[1]
 
     def state():
-        return _state(waves.count, len(waves.by_source()), natural()[1])
+        return _state(waves.count, len(waves.by_source()), natural())
 
     limit = data_limit()
-    over = waves.count > options.wave_limit or limit and natural()[1] > limit
-    if over and options.fit:
+    if options.fit and (waves.count > options.wave_limit or limit and natural() > limit):
         report.append(f'そのままの大きさ: {state()}（枠は波形 {options.wave_limit}、{limit / 1024:.0f} KiB）')
 
         def quality_ok():
-            got = rates.allocate(weights(), limit)
+            got = rates.allocate(_weights(waves), limit)
             return got is not None and got[2] <= FIT_LOSS
 
         def fits():
@@ -266,17 +276,49 @@ def plan(font, presets, options, edits=None, tick=lambda: None, cache=None):
         if dropped or merged:
             report.append(f'{dropped} 種の音を隣の鍵域の音で代用し、同じ音で違うエンベロープを {merged} 組まとめた → {state()}')
         limit = data_limit()
+    return _Reduced(waves, reader.sources, limit, report)
 
-    fractions, size, loss = rates.allocate(weights(), limit if options.fit else 0) or natural()
-    lowered = sum(f < 1 for f in fractions.values())
+
+def plan(font, presets, options, edits=None, tick=lambda: None, cache=None):
+    """presets の音色を入れる計画を立てる。枠に収まらなくても返すので、Plan.fits を見る
+
+    edits は {Source.id: edit.WaveEdit}。tick は途中で何度も呼ばれる。例外を投げれば、そこで中止できる。
+    cache に同じ辞書を渡し続けると、重い計算を計画の間で使い回す（font ごとに別の辞書を渡す）。
+
+    間引きは、手動の指定のうち「残す」「外す」だけを見て決める。ループや周波数の指定で間引き方が変わると、
+    1 つの波形を直すたびに、直していない音まで変わってしまう。
+    """
+    edits, cache = edits or {}, {} if cache is None else cache
+    marks = {k: WaveEdit(keep=e.keep, drop=e.drop) for k, e in edits.items() if e.keep or e.drop}
+    o = options
+    key = ('reduced', tuple((p.bank, p.prog) for p in presets), frozenset(marks.items()), o.bits, o.wave_limit, o.capacity,
+           o.max_rate, o.max_layers, o.single_velocity, o.fit, o.attenuation_scale)
+    if key not in cache:
+        cache[key] = _reduce(font, presets, options, marks, tick, cache)
+    reduced = cache[key]
+    tick()
+
+    swap = {s: replace(s, edit=edits[s.id]) if edits.get(s.id, s.edit) != s.edit else s for s in reduced.sources.values()}
+    waves, rates = reduced.waves.with_sources(swap), Rates(options.bits, options.max_rate, cache)
+    weights, limit = _weights(waves), reduced.limit
+    fractions, size, loss = rates.allocate(weights, limit if options.fit else 0) or rates.allocate(weights, 0)
+    report, lowered = list(reduced.report), sum(f < 1 for f in fractions.values())
     if lowered:
         report.append(f'{len(fractions)} 種の音のうち {lowered} 種の標本化周波数を下げた'
                       f'（失う聞こえの割合の平均 {loss * 100:.1f}%）')
-    return Plan(options, grids, waves, reader.sources, fractions, size, limit, loss, report)
+    return Plan(options, waves.presets, waves, {s.id: s for s in swap.values()}, fractions, size, limit, loss, report, cache)
 
 
 def build(font, presets, options, edits=None):
     return plan(font, presets, options, edits).bank()
+
+
+def encoded(source, fraction, bits, cache):
+    """encode() の結果。同じものは cache から返す"""
+    key = 'data', source.id, source.edit, fraction, bits
+    if key not in cache:
+        cache[key] = encode(source, fraction, bits)
+    return cache[key]
 
 
 def encode(source, fraction, bits):
@@ -294,7 +336,7 @@ def encode(source, fraction, bits):
     # 静かすぎる波形を持ち上げすぎると、下げ戻す TL の幅が足りなくなる
     steps = min(steps, 64)
     pcm = pcm * 10 ** (steps * awm.TL_DB / 20)
-    return Data(pcm, loop, source.rate * ratio, steps, looped, awm.encode(pcm, bits))
+    return Data(len(pcm), loop, source.rate * ratio, steps, looped, awm.encode(pcm, bits))
 
 
 def rectangles(g):

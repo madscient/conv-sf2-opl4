@@ -1,5 +1,5 @@
 """枠に収めるための間引き。重ね・ベロシティの切り替え・似たエンベロープ・鍵域ごとの波形を減らす。"""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -80,6 +80,22 @@ class Waves:
 
     def merge(self, a, b):
         self._apply({a: b})
+
+    def with_sources(self, swap):
+        """音を swap（{Source: Source}）のとおりに差し替えた写しを作る。元のものは変えない"""
+        out = Waves.__new__(Waves)
+        table = {w: Wave(swap[w.source], w.env) for w in self.weight}
+        out.presets, out.of = [], {}
+        for p in self.presets:
+            zones = []
+            for z in p.zones:
+                new = replace(z, source=swap[z.source])
+                zones.append(new)
+                if self.of.get(z) in table:
+                    out.of[new] = table[self.of[z]]
+            out.presets.append(replace(p, zones=zones))
+        out.weight = {table[w]: x for w, x in self.weight.items()}
+        return out
 
     def _apply(self, swap):
         def last(w):

@@ -27,5 +27,7 @@ def zone_banks(bank, first_wave):
     return out
 
 
-def dump(name, patches):
-    return json.dumps({'name': name, 'patches': patches}, ensure_ascii=False, indent=1) + '\n'
+def dump(name, patches, base):
+    """base は像を置く番地。0 でなければ、波形 384 以降のヘッダ表の位置（512KiB 単位の番号）を書く"""
+    where = {'wave_table_header': base >> 19} if base else {}
+    return json.dumps({'name': name, **where, 'patches': patches}, ensure_ascii=False, indent=1) + '\n'

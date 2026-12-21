@@ -178,6 +178,19 @@ class ProjectFile(unittest.TestCase):
             with self.assertRaises(ProjectError):
                 Project.load(d / 'p.sf2opl4')
 
+    def test_fitom_bank_tells_where_the_header_table_is(self):
+        # FITOM_X の wave_table_header は、512KiB 単位で数えたヘッダ表の位置。200000h なら 4。番地 0 の像には書かない
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'a.sf2').write_bytes(three())
+            for layout, header, first in (('rom', None, 0), ('ram', 4, 384)):
+                p = Project(Path(d, 'a.sf2'), Settings(layout=layout))
+                p.open_font()
+                _, files = p.export(p.plan(), Path(d, layout + '.bin'))
+                bank = json.loads(files[1].read_text(encoding='utf-8'))
+                self.assertEqual(bank.get('wave_table_header'), header)
+                waves = {z['wave_index'] for q in bank['patches'] for z in q['zones']}
+                self.assertEqual(waves, {first, first + 1, first + 2})
+
     def test_rejects_other_files(self):
         with tempfile.TemporaryDirectory() as d:
             for i, text in enumerate(('{}', '[]', 'x', '{"format": "sf2opl4-project", "version": 99}')):

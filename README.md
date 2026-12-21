@@ -129,10 +129,20 @@ SF3 のような圧縮された SoundFont は読めません。
 
 ### FITOM_X
 
-- 「純正 ROM と置き換え」（`--layout rom`）の像は、PCM イメージカタログ（`pcm_image_catalog.json`）の `OPL4AWM` に指定します。
+- 「純正 ROM と置き換え」（`--layout rom`）の像は、そのまま PCM イメージカタログ（`pcm_image_catalog.json`）の
+  `OPL4AWM` に指定します。
+- 「RAM に足す」（`--layout ram`）の像は、純正 ROM の像（2 MiB）の後ろにつないだファイルを作り、それを `OPL4AWM` に
+  指定します。純正 ROM の音色と一緒に鳴らせます。Windows では、コマンドプロンプトの次の形でつなげます。
+
+  ```
+  copy /b yrw801.rom + 出力.bin つないだ像.bin
+  ```
+
+  音色バンクの `wave_table_header` に対応した FITOM_X が必要です。鳴らせるのはエミュレータだけで、実機の RAM に
+  書き込む機能は FITOM_X にもこのツールにもありません。
 - `samplezonebank.json` は、バンク一覧の `hw_banks` に、`group` を `AWM` として登録します。
+- 像、カタログ、音色バンクは、英数字だけの名前のフォルダに置いてください。日本語が入っていると、音が出ません。
 - 1 つのノートで鳴る波形は 1 つです。重ねのある音色は、最も大きく鳴る 1 つだけになります。
-- 「RAM に足す」（`--layout ram`）の像は、FITOM_X からは鳴らせません。
 
 ### 自作のソフトウェア
 

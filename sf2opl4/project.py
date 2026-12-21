@@ -86,7 +86,7 @@ class Project:
             title = image.display_name(self.font.info.get('INAM') or Path(self.sf2).stem)
             for number, patches in fitom.zone_banks(bank, frame.first_wave).items():
                 path = output.with_name(f'{output.stem}.bank{number:03d}.samplezonebank.json')
-                path.write_text(fitom.dump(f'{title} bank {number}', patches), encoding='utf-8', newline='\n')
+                path.write_text(fitom.dump(f'{title} bank {number}', patches, frame.base), encoding='utf-8', newline='\n')
                 written.append(path)
         return bank, written
 

@@ -40,6 +40,7 @@ SF2 → 像の変換、像の書式 1.0、FITOM_X 用の JSON、画面（選ぶ�
 | エンベロープが元の SF2 に近い | ymfm の速さを実チップに合わせて描画し、FluidSynth と比較。ピアノは 1 秒後まで 1dB 以内 |
 | GM 128 音色 + ドラム 1 セットが 4 MiB・512 波形に入る | GeneralUser GS 2.0.3（元は音 983 種・約 26 MiB）を `--fit` で変換。音 387 種、失う聞こえの割合の平均 7.0% |
 | FITOM_X で鳴る | `fitom_render` に像と JSON を渡し、8 音色 × 2 ノートを描画。音程は ±3.3 セント、音量は純正 ROM と -7〜+4dB の差 |
+| `ram` の像も FITOM_X で鳴る | 純正 ROM の像の後ろにつなぎ、書き出したバンクで 5 音色を描画（FITOM_X `2d2eb19` のビルド）。±3.2 セント。同じ像で純正の音色も鳴る。`wave_table_header` を抜くと鳴らない |
 | 波形の長さは 65536 からの引き算 | 純正 ROM の波形の終わりが、次の波形の始まりと 292 か所で一致（余り 0〜1 バイト） |
 | 試験が誤りを捕まえる | 変換 5 か所、画面と計画 5 か所をわざと壊し、それぞれ落ちることを見た |
 | 試聴の音が、違いの分かっている点を除いて YMFMEngine と同じ | `tools/compare_player.py`。GM 一式の 129 音色 × 2 ノートで、音程は 5 セント以内、音量は 2dB 以内（標準偏差 0.2dB） |
@@ -99,8 +100,10 @@ SF2 → 像の変換、像の書式 1.0、FITOM_X 用の JSON、画面（選ぶ�
   （2 サンプルに 1 回）の 2.01 倍。openMSX は注記の意図と同じ速さで、マニュアルの DAMP の値とも合う
 - **YMEngine（ymfm）：AWM のビブラートが浅い。確認済み。** 深さ 7（マニュアルでは ±79 セント）が、Octave によって
   ±1〜15 セントにしかならない。`pcm_channel::clock()` が、F-number の単位の深さを Octave で桁をずらさずに足している
-- **FITOM_X：`ram` の像を鳴らすには、`COPL4AWM::init()` でレジスタ 02h を設定する必要がある。** 今は書いていない
-  （コードを読んで確認）。MoonSound なら 10h（openMSX の `MSXMoonSound.cc` では、bit1 が 0 のとき RAM が 200000h から並ぶ。
-  実機では未確認）。設定の持ち方は FITOM_X の側で決める。`samplezonebank.json` に項目が増えたら `fitom.py` を直す
+- **FITOM_X：`ram` の像は、FITOM_X の `2d2eb19` から鳴らせる。** `samplezonebank.json` の一番上の `wave_table_header`
+  （レジスタ 02h の bit4-2 の値。ram の像は 4）を見て、384 番以降の波形を書く直前に 02h を合わせる。bit1 は 0 に固定で、
+  MoonSound はこれでよい（openMSX の `MSXMoonSound.cc` の読解。実機では未確認）。実機の RAM へ書き込む手段はまだ無い
+- **FITOM_X・FitomEmuIF：Windows で、音色バンク・像・カタログのパスに日本語があると、エラーを出さずに無音になる。**
+  確認済み（`fitom_render` で、日本語を 1 か所ずつ入れて鳴らした）。直ったら README の注意を消す
 - **FMEngineTest：** `build/bin/Release` に、外部メモリの関数を持たない古い YMFMEngine.dll があることがある。像を渡しても、
   エラーを出さずに無音になる。`tools/render.py` はこの版を飛ばす

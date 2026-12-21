@@ -86,7 +86,7 @@ SF2 → 像の変換、像の書式 1.0、FITOM_X 用の JSON、画面（選ぶ�
 
 ## よそのリポジトリへの気づき
 
-どれも手を入れていない。
+どれも手を入れていない。2026-12-21 に、それぞれのリポジトリのセッションへ伝えた。
 
 - **YMEngine（ymfm）：AWM のエンベロープが 2 倍の速さで進む。確認済み。** `ymfm_pcm.cpp` の `pcm_engine::clock()` は
   `m_env_counter >> 1` を毎サンプル渡すので、同じ値で 2 回ずつ進む。直流の波形を描画して測ると、注記の意図
@@ -94,6 +94,7 @@ SF2 → 像の変換、像の書式 1.0、FITOM_X 用の JSON、画面（選ぶ�
 - **YMEngine（ymfm）：AWM のビブラートが浅い。確認済み。** 深さ 7（マニュアルでは ±79 セント）が、Octave によって
   ±1〜15 セントにしかならない。`pcm_channel::clock()` が、F-number の単位の深さを Octave で桁をずらさずに足している
 - **FITOM_X：`ram` の像を鳴らすには、`COPL4AWM::init()` でレジスタ 02h を設定する必要がある。** 今は書いていない
-  （コードを読んで確認）
+  （コードを読んで確認）。MoonSound なら 10h（openMSX の `MSXMoonSound.cc` では、bit1 が 0 のとき RAM が 200000h から並ぶ。
+  実機では未確認）。設定の持ち方は FITOM_X の側で決める。`samplezonebank.json` に項目が増えたら `fitom.py` を直す
 - **FMEngineTest：** `build/bin/Release` に、外部メモリの関数を持たない古い YMFMEngine.dll があることがある。像を渡しても、
   エラーを出さずに無音になる。`tools/render.py` はこの版を飛ばす

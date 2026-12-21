@@ -1,4 +1,6 @@
 """ループの継ぎ目を保ったまま標本化周波数を下げる処理と、下げたときに失う帯域の見積もり。"""
+from collections import namedtuple
+
 import numpy as np
 
 ZEROS = 12
@@ -17,6 +19,25 @@ def _extended(pcm, loop, before, after):
     return np.concatenate([np.zeros(before), pcm, tail])
 
 
+Geometry = namedtuple('Geometry', 'count loop ratio times')
+
+
+def geometry(n, loop, ratio, min_loop):
+    """resample() の結果の (サンプル数, ループの始まり, 実際の ratio, ループを繰り返す回数)。波形を作らずに求める"""
+    if loop is None:
+        return Geometry(n, None, 1.0, 1) if ratio >= 1 else Geometry(max(int(np.ceil(n * ratio)), 1), None, ratio, 1)
+    length, times = n - loop, 1
+    while round(length * times * min(ratio, 1)) < min_loop:
+        times += 1
+    length *= times
+    if ratio >= 1:
+        return Geometry(loop + length, loop, 1.0, times)
+    new_length = round(length * ratio)
+    ratio = new_length / length
+    new_loop = int(np.ceil(loop * ratio - 1e-9))
+    return Geometry(new_loop + new_length, new_loop, ratio, times)
+
+
 def resample(pcm, loop, ratio, min_loop):
     """ratio 倍（1 以下）の標本化周波数に直す。
 
@@ -26,24 +47,12 @@ def resample(pcm, loop, ratio, min_loop):
     返すのは (波形, ループの始まり, 実際の ratio)。ループが無ければ始まりは None。
     """
     pcm = np.asarray(pcm, float)
-    if loop is not None:
-        length = len(pcm) - loop
-        times = 1
-        while round(length * times * ratio) < min_loop:
-            times += 1
-        if times > 1:
-            pcm = np.concatenate([pcm, np.tile(pcm[loop:], times - 1)])
-            length *= times
-        if ratio >= 1:
-            return pcm, loop, 1.0
-        new_length = round(length * ratio)
-        ratio = new_length / length
-        new_loop = int(np.ceil(loop * ratio - 1e-9))
-        origin, count = loop - new_loop / ratio, new_loop + new_length
-    else:
-        if ratio >= 1:
-            return pcm, None, 1.0
-        new_loop, origin, count = None, 0.0, max(int(np.ceil(len(pcm) * ratio)), 1)
+    count, new_loop, ratio, times = geometry(len(pcm), loop, ratio, min_loop)
+    if times > 1:
+        pcm = np.concatenate([pcm, np.tile(pcm[loop:], times - 1)])
+    if ratio >= 1:
+        return pcm, loop, 1.0
+    origin = 0.0 if loop is None else loop - new_loop / ratio
 
     half = int(np.ceil(ZEROS / ratio))
     x = _extended(pcm, loop, half + 2, half + 2)

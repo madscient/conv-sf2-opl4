@@ -2,10 +2,10 @@
 import argparse
 import re
 import sys
-from functools import partial
 from pathlib import Path
 
-from . import build, fitom, image, sf2
+from . import build, image, sf2
+from .project import SUFFIX, Project, ProjectError, Settings
 
 
 def _size(text):
@@ -28,41 +28,49 @@ def _presets(text):
     return out
 
 
-def convert(a):
-    font = sf2.SoundFont(Path(a.input).read_bytes())
-    presets = font.presets
+def _from_arguments(a):
+    p = Project(Path(a.input), Settings(
+        layout=a.layout or 'rom', size=a.size or 0, bits=a.bits or 12, fit=a.fit, max_rate=a.max_rate or 0,
+        max_layers=a.max_layers or 0, single_velocity=a.single_velocity,
+        attenuation_scale=0.4 if a.attenuation_scale is None else a.attenuation_scale))
+    font = p.open_font()
     if a.presets:
         for bank, lo, hi in a.presets:
-            if not any(p.bank == bank and lo <= p.prog <= hi for p in presets):
+            if not any(q.bank == bank and lo <= q.prog <= hi for q in font.presets):
                 raise build.BuildError(f'指定された音色が SF2 に無い: {bank}:{lo}-{hi}')
-        presets = [p for p in presets if any(p.bank == b and lo <= p.prog <= hi for b, lo, hi in a.presets)]
+        p.presets = [(q.bank, q.prog) for q in font.presets
+                     if any(q.bank == b and lo <= q.prog <= hi for b, lo, hi in a.presets)]
+    return p
 
-    base = image.LAYOUTS[a.layout]
-    if a.size and a.size > base.capacity:
-        raise build.BuildError(f'--size は {a.layout} では {base.capacity} バイトまで')
-    layout = image.Layout(base.base, base.first_wave, base.waves, a.size or base.capacity)
-    info = image.info_text([('source', Path(a.input).name), ('name', font.info.get('INAM')),
-                            ('engineer', font.info.get('IENG')), ('copyright', font.info.get('ICOP')),
-                            ('comment', font.info.get('ICMT'))])
-    bank = build.build(font, presets, build.Options(
-        bits=a.bits, wave_limit=layout.waves, capacity=layout.capacity, overhead=partial(image.overhead, layout, info),
-        max_rate=a.max_rate, max_layers=a.max_layers, single_velocity=a.single_velocity, fit=a.fit,
-        attenuation_scale=a.attenuation_scale))
-    data = image.write(bank, layout, info)
 
-    out = Path(a.output)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(data)
+def convert(a):
+    if Path(a.input).suffix.lower() == SUFFIX:
+        given = [k for k in ('layout', 'size', 'presets', 'fit', 'bits', 'max_rate', 'max_layers', 'single_velocity',
+                             'attenuation_scale') if getattr(a, k)]
+        if given:
+            raise ProjectError('プロジェクトを変換するときは、' + '・'.join('--' + k.replace('_', '-') for k in given)
+                               + ' を付けられない（プロジェクトの指定を使う）')
+        project, notes = Project.load(a.input)
+        project.open_font()
+        for n in notes:
+            print(f'注意: {n}', file=sys.stderr)
+    else:
+        project = _from_arguments(a)
+    bank, written = project.export(project.plan(), a.output, not a.no_json)
+    first = project.settings.frame().first_wave
     print('\n'.join(bank.report))
-    print(f'{out}: {len(data)} バイト、音色 {len(bank.programs)}、波形 {len(bank.waves)}'
-          f'（番号 {layout.first_wave}〜{layout.first_wave + len(bank.waves) - 1}）')
-    if not a.no_json:
-        title = font.info.get('INAM') or Path(a.input).stem
-        for number, patches in fitom.zone_banks(bank, layout.first_wave).items():
-            path = out.with_name(f'{out.stem}.bank{number:03d}.samplezonebank.json')
-            path.write_text(fitom.dump(f'{image.display_name(title)} bank {number}', patches), encoding='utf-8',
-                            newline='\n')
-            print(path)
+    print(f'{written[0]}: {written[0].stat().st_size} バイト、音色 {len(bank.programs)}、波形 {len(bank.waves)}'
+          f'（番号 {first}〜{first + len(bank.waves) - 1}）')
+    for path in written[1:]:
+        print(path)
+
+
+def window(a):
+    try:
+        from .gui import main as run
+    except ImportError as e:
+        sys.exit(f'エラー: 画面に要る部品が入っていない（{e}）。setup を実行してください。')
+    sys.exit(run(a.file))
 
 
 def list_presets(a):
@@ -92,20 +100,20 @@ def main():
     sub = ap.add_subparsers(required=True, metavar='コマンド')
 
     c = sub.add_parser('convert', help='SF2 を像に変換する')
-    c.add_argument('input', help='SF2 ファイル')
+    c.add_argument('input', help='SF2 ファイル、または画面で作ったプロジェクト（*.sf2opl4）')
     c.add_argument('output', help='書き出す像のファイル')
-    c.add_argument('--layout', choices=list(image.LAYOUTS), default='rom',
+    c.add_argument('--layout', choices=list(image.LAYOUTS),
                    help='rom: 純正 ROM と置き換える（0 番地から、512 波形、最大 4M）。'
                         'ram: 純正 ROM の後ろの RAM に足す（200000h から、波形 384〜511、最大 2M）。既定は rom')
     c.add_argument('--size', type=_size, help='像の大きさの上限（例 2M、640K）。省くと --layout の最大')
     c.add_argument('--presets', type=_presets, metavar='指定', help='変換する音色。例 0:0-127,128:0。省くと全部')
     c.add_argument('--fit', action='store_true', help='枠に収まらないとき、音色の作りを間引いて収める')
-    c.add_argument('--bits', type=int, choices=(8, 12, 16), default=12, help='波形のビット数。既定は 12')
-    c.add_argument('--max-rate', type=int, default=0, metavar='HZ', help='波形の標本化周波数の上限')
-    c.add_argument('--max-layers', type=int, choices=range(1, build.MAX_LAYERS + 1), default=0, metavar='数',
+    c.add_argument('--bits', type=int, choices=(8, 12, 16), help='波形のビット数。既定は 12')
+    c.add_argument('--max-rate', type=int, metavar='HZ', help='波形の標本化周波数の上限')
+    c.add_argument('--max-layers', type=int, choices=range(1, build.MAX_LAYERS + 1), metavar='数',
                    help='同時に鳴らす波形の重ねの上限')
     c.add_argument('--single-velocity', action='store_true', help='ベロシティによる波形の切り替えをやめる')
-    c.add_argument('--attenuation-scale', type=float, default=0.4, metavar='倍率',
+    c.add_argument('--attenuation-scale', type=float, metavar='倍率',
                    help='SF2 の initialAttenuation に掛ける倍率。既定は 0.4（E-mu の音源と同じ扱い）。規格の文面どおりは 1')
     c.add_argument('--no-json', action='store_true', help='FITOM_X 用の samplezonebank.json を書かない')
     c.set_defaults(run=convert)
@@ -118,10 +126,14 @@ def main():
     p.add_argument('input')
     p.set_defaults(run=dump)
 
+    p = sub.add_parser('gui', help='画面を開く')
+    p.add_argument('file', nargs='?', help='SF2 かプロジェクト')
+    p.set_defaults(run=window)
+
     a = ap.parse_args()
     try:
         a.run(a)
-    except (build.BuildError, sf2.Sf2Error, image.ImageError, OSError) as e:
+    except (build.BuildError, ProjectError, sf2.Sf2Error, image.ImageError, OSError) as e:
         sys.exit(f'エラー: {e}')
 
 

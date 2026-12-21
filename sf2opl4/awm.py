@@ -1,10 +1,9 @@
 """YMF278B (OPL4) の AWM 部の数値の式と、波形ヘッダ・波形データの符号化。
 
-エンベロープと LFO の式は openMSX の YMF278.cc（実チップの録音とマニュアルの値に合わせてある）に従う。
-ymfm の AWM はエンベロープがこの 2 倍の速さで進むので、そちらに合わせてはならない（doc/STATUS.md）。
+レジスタの意味と LFO の表は ymfm（BSD 3-Clause、THIRD-PARTY-NOTICES.md）に従う。ただし、ymfm の AWM は
+エンベロープが実チップの 2 倍の速さで進むので、速さはそちらに合わせてはならない（doc/STATUS.md）。
 """
 import math
-from functools import lru_cache
 
 import numpy as np
 
@@ -33,57 +32,58 @@ def octave_fnum(pitch):
 
 
 # ---- エンベロープ ----
+#
+# 実効レートは 0〜63。4 増えるごとに速さが 2 倍になり、その間は 4 等分で変わる。4 未満は止まり、60 以上は同じ速さ。
+# 基準の速さは、実効レート 48 で 1 サンプルに半段。マニュアルの DAMP の説明（12dB 下がるのに 256 サンプル）に当たる。
 
-_INC = [(0, 1, 0, 1, 0, 1, 0, 1), (0, 1, 0, 1, 1, 1, 0, 1), (0, 1, 1, 1, 0, 1, 1, 1), (0, 1, 1, 1, 1, 1, 1, 1)]
-
-
-def _step(rate):
-    """(更新の間隔のサンプル数, 8 回ぶんの増分)"""
+def _speed(rate):
+    """1 サンプルあたりにエンベロープが進む段数の平均"""
     if rate < 4:
-        return 1, (0,) * 8
-    if rate >= 60:
-        return 1, (4,) * 8
-    if rate >= 52:
-        # 1,1,1,2 のように、低いレートの 0/1 を 1 倍・2 倍に読み替えた並び
-        mul = 1 if rate < 56 else 2
-        return 1, tuple(mul * (1 + b) for b in ((0,) * 8, (0, 0, 0, 1) * 2, (0, 1) * 4, (0, 1, 1, 1) * 2)[rate & 3])
-    return 1 << (12 - (rate >> 2)), _INC[rate & 3]
+        return 0.0
+    rate = min(rate, 60)
+    return (4 + (rate & 3)) / 8 * 2.0 ** ((rate >> 2) - 12)
 
 
-@lru_cache(None)
 def decay_db_per_s(rate):
-    period, inc = _step(rate)
-    return sum(inc) / 8 / period * CHIP_RATE * ENV_DB
+    return _speed(rate) * CHIP_RATE * ENV_DB
 
 
-@lru_cache(None)
+def attack_curve():
+    """立ち上がりで 1 段進むごとの減衰の列（ENV_SILENT から 0 まで）。残りの 1/16 ずつ、端数は切り上げて減る"""
+    env, out = ENV_SILENT, [ENV_SILENT]
+    while env:
+        env -= env // 16 + 1
+        out.append(env)
+    return out
+
+
+_ATTACK_STEPS = sum(e > ATTACK_DB / ENV_DB for e in attack_curve())
+
+
 def attack_time(rate):
     """キーオンから ATTACK_DB まで上がるのにかかる秒数"""
     if rate >= 63:
         return 0.0
-    period, inc = _step(rate)
-    if not sum(inc):
-        return math.inf
-    env, n = ENV_SILENT, 0
-    while env > ATTACK_DB / ENV_DB:
-        env += (~env * inc[n & 7]) >> 4
-        n += 1
-    return n * period / CHIP_RATE
+    return _ATTACK_STEPS / _speed(rate) / CHIP_RATE if rate >= 4 else math.inf
 
 
 def effective_rate(raw, rc, octave, fnum):
+    """レジスタのレートとレート補正から実効レートを求める。補正の 15 は「音程で変えない」"""
     if raw == 0:
         return 0
     if raw == 15:
         return 63
-    if rc == 15:
-        return raw * 4
-    return min(raw * 4 + 2 * min(max(octave + rc, 0), 15) + (fnum >> 9), 63)
+    # 音程のぶんは Octave が 1 上がるごとに 2、F-number が上半分なら 1。実チップは Octave + 補正を 0〜15 に収める
+    pitch = 0 if rc == 15 else 2 * min(max(octave + rc, 0), 15) + (fnum >= 512)
+    return min(4 * raw + pitch, 63)
 
 
+# LFO の速さ・AM・PM の深さは ymfm の表（ymfm_pcm.cpp の s_lfo_steps・s_am_depth・s_pm_depth）から
 LFO_HZ = [CHIP_RATE * s / (1 << 18) for s in (1, 12, 19, 25, 31, 35, 37, 42)]
-VIB_CENTS = [0, 3.378, 5.065, 6.750, 10.114, 20.170, 40.106, 79.307]
-AM_DB = [0, 1.781, 2.906, 3.656, 4.406, 5.906, 7.406, 11.910]
+AM_STEPS = [0, 0x14, 0x20, 0x28, 0x30, 0x40, 0x50, 0x80]
+AM_DB = [(127 * d >> 7) * ENV_DB for d in AM_STEPS]
+VIB_STEPS = [0, 2, 3, 4, 6, 12, 24, 48]
+VIB_CENTS = [1200 * math.log2(1 + d / 1024) for d in VIB_STEPS]
 
 
 def nearest(table, x):

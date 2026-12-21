@@ -92,6 +92,11 @@ SF3 のような圧縮された SoundFont は読めません。
 
 [doc/format.md](doc/format.md) の「鳴らし方」に、レジスタに書く値の求め方があります。
 
+## ライセンス
+
+MIT License です（[LICENSE](LICENSE)）。取り込んでいる第三者のソフトウェアは
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) にあります。
+
 ## 試験
 
 ```

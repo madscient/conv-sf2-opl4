@@ -42,6 +42,8 @@ py tools/compare_fluidsynth.py SF2 IMAGE --bin DIR ...
 
 ## 気をつけること
 
+- ライセンスは MIT。openMSX など GPL のソースは、挙動を確かめるために読むだけにする。コードや表を写さない。
+  ほかのソフトウェアから取り込んだら `THIRD-PARTY-NOTICES.md` に足す
 - エンベロープの式を ymfm に合わせない。ymfm の AWM は実チップの 2 倍の速さで進む（`doc/STATUS.md`）
 - SF2 と、SF2 から作った像はコミットしない（`.gitignore` 済み）。像には元の SF2 の波形が入っている
 - 参照元のリポジトリ（FITOM_X、FITOM_staging、YMEngine、FMEngineTest、FitomEmuIF）のファイルは書き換えない

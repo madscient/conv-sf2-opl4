@@ -79,6 +79,7 @@ sf2opl4 convert font.sf2 out/gm.bin --presets 0:0-127,128:0 --fit
 |---|---|---|
 | `--layout rom` | 純正の波形 ROM と置き換える像を作る（512 波形、4 MiB まで） | これになる |
 | `--layout ram` | 純正の波形 ROM を残し、RAM に足す像を作る（128 波形、2 MiB まで） | |
+| `--rom-tones yrw801` | 純正の波形 ROM（YRW801）の GM の音色表も、像に入れる。`--layout ram` のときだけ。SF2 の音色と番号が同じものは入れない。FITOM_X 用の音色バンクには入れない | 入れない |
 | `--size 大きさ` | 像の大きさの上限。`2M`、`640K` のように書く。RAM の容量に合わせるときに使う | 置き方ごとの最大 |
 | `--presets 指定` | 変換する音色。`バンク:番号`、`バンク:番号-番号`、`バンク` をカンマで並べる。ドラムはバンク 128 | 全部 |
 | `--fit` | 枠に収まらないとき、自動で減らして収める | 収まらなければ止まる |
@@ -150,6 +151,9 @@ Windows では、日本語の入ったフォルダに置くには、Windows 10 �
 
 [doc/format.md](doc/format.md) の「鳴らし方」に、レジスタに書く値の求め方があります。
 
+「RAM に足す」の像に純正 ROM の音色表を入れておくと（画面では「ROM の音色表」、コマンドでは `--rom-tones`）、
+純正 ROM の音色も、像の中の同じ表から鳴らせます。
+
 ## ライセンス
 
 MIT License です（[LICENSE](LICENSE)）。取り込んでいるソフトウェアと、導入のときに取得するソフトウェアのライセンスは
@@ -172,3 +176,5 @@ python tools/check_render.py --bin DIR                      正弦波で、音�
 python tools/compare_fluidsynth.py font.sf2 out.bin --bin DIR   FluidSynth で鳴らした元の SF2 と比べる
 python tools/compare_player.py out.bin --bin DIR            試聴の音を、エミュレータの音と比べる
 ```
+
+`sf2opl4/yrw801.py` は、`python tools/make_yrw801.py yrw801.c` で Linux の `sound/drivers/opl4/yrw801.c` から作ります。

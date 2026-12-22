@@ -30,7 +30,9 @@ class Options:
     bits: int = 12
     wave_limit: int = 512
     capacity: int = 0           # 像の全体のバイト数
-    overhead: object = None     # (音色の数, ゾーンの数, 波形の数) → 波形データ以外のバイト数
+    # (音色の (バンク, 番号) の列, ゾーンの数, 波形の数) → 波形データ以外のバイト数。計画の使い回しの鍵に入るので、
+    # 同じ計算には等しい値を渡す
+    overhead: object = None
     max_rate: int = 0
     max_layers: int = 0
     single_velocity: bool = False
@@ -69,6 +71,7 @@ class ProgramRecord:
     prog: int
     name: str
     zones: list
+    rom: bool = False       # 純正 ROM の音色。ゾーンの波形番号は ROM の番号
 
 
 @dataclass(eq=False)
@@ -244,7 +247,8 @@ def _reduce(font, presets, options, marks, tick, cache):
         if not options.capacity:
             return 0
         zones = sum(len(rectangles(layer)) for p in grids for layer in p.grid)
-        return max(options.capacity - options.overhead(len(grids), zones, min(waves.count, options.wave_limit)), 1)
+        programs = [(p.bank, p.prog) for p in grids]
+        return max(options.capacity - options.overhead(programs, zones, min(waves.count, options.wave_limit)), 1)
 
     def natural():
         tick()
@@ -292,7 +296,7 @@ def plan(font, presets, options, edits=None, tick=lambda: None, cache=None):
     marks = {k: WaveEdit(keep=e.keep, drop=e.drop) for k, e in edits.items() if e.keep or e.drop}
     o = options
     key = ('reduced', tuple((p.bank, p.prog) for p in presets), frozenset(marks.items()), o.bits, o.wave_limit, o.capacity,
-           o.max_rate, o.max_layers, o.single_velocity, o.fit, o.attenuation_scale)
+           o.overhead, o.max_rate, o.max_layers, o.single_velocity, o.fit, o.attenuation_scale)
     if key not in cache:
         cache[key] = _reduce(font, presets, options, marks, tick, cache)
     reduced = cache[key]

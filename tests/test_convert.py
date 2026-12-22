@@ -15,7 +15,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
 import make_sf2
-from sf2opl4 import awm, build, envelope, image, resample, sf2
+from sf2opl4 import awm, build, envelope, image, resample, rom_tones, sf2, yrw801
 
 SAMPLE, INST, KEYS, VELS, MODES, ROOTKEY, ATT, PAN = 53, 41, 43, 44, 54, 58, 48, 17
 
@@ -29,7 +29,7 @@ def convert(font, layout='rom', **options):
     lay = image.LAYOUTS[layout]
     info = image.info_text([('name', f.info.get('INAM'))])
     o = build.Options(wave_limit=lay.waves, capacity=options.pop('capacity', lay.capacity),
-                      overhead=lambda *a: image.overhead(lay, info, *a), **options)
+                      overhead=image.Overhead(lay, info), **options)
     b = build.build(f, f.presets, o)
     return b, image.write(b, lay, info)
 
@@ -200,7 +200,7 @@ class Format(unittest.TestCase):
         self.assertEqual(data[table:table + 8], b'OPL4AWM\x1a')
         major, minor, head, size, at, wave, count, total, chunks = struct.unpack_from('<BBHIIHHIH', data, table + 8)
         self.assertEqual((major, minor, head, at, wave, count, total, chunks),
-                         (1, 0, 32, base, first, 2, len(data), 4))
+                         (1, 1, 32, base, first, 2, len(data), 4))
         found = {}
         for i in range(chunks):
             cid, off, length, n, stride = struct.unpack_from('<4sIIHH', data, table + head + 16 * i)
@@ -253,6 +253,76 @@ class Format(unittest.TestCase):
             bad = run('convert', src, out, '--presets', '0:1')
             self.assertEqual(bad.returncode, 1)
             self.assertIn('0:1-1', bad.stderr)
+
+            self.assertEqual(run('convert', src, out, '--layout', 'ram', '--rom-tones', 'yrw801').returncode, 0)
+            shown = run('dump', out).stdout
+            self.assertIn('0:1 Bright Acoustic Pian [純正 ROM]', shown)
+            self.assertIn(' 波形300(純正 ROM) ', shown)
+            self.assertEqual(run('convert', src, out, '--rom-tones', 'yrw801').returncode, 1)
+
+
+class RomTones(unittest.TestCase):
+    """期待値は、Linux の sound/drivers/opl4/yrw801.c の行から手で写した"""
+
+    def test_overlapping_regions_are_split_into_layers(self):
+        # Electric Grand Piano。鍵域を分けた 10 個の領域の後に、全鍵域の領域（波形 06Ch）が 1 つある。
+        # 表の順で先に当たる方が段 0 なので、全鍵域の領域は、ほかの領域の無いノートでは段 0、あるノートでは段 1
+        p = rom_tones.programs('yrw801')[2]
+        self.assertEqual((p.bank, p.prog, p.name, p.rom), (0, 2, 'Electric Grand Piano', True))
+        wide = (108, 6375, -1, 194)
+        split = [((20, 45), 300, 7476), ((46, 51), 301, 6818), ((52, 57), 302, 5901), ((58, 63), 303, 5292),
+                 ((64, 69), 304, 4262), ((70, 75), 305, 3627), ((76, 82), 306, 3118), ((83, 88), 307, 2083),
+                 ((89, 94), 308, 1446), ((95, 109), 309, 1917)]
+        want = [(0, (0, 19), *wide), *[(0, k, w, o, 1, 174) for k, w, o in split], (0, (110, 127), *wide),
+                (1, (20, 109), *wide)]
+        self.assertEqual([(z.layer, z.key, z.wave, z.pitch_offset, z.pan, z.volume_factor) for z in p.zones], want)
+        self.assertEqual({(z.vel, z.key_scaling, z.tone_attenuate, z.exclusive) for z in p.zones}, {((0, 127), 100, 0, 0)})
+
+    def test_every_note_plays_what_alsa_plays(self):
+        # ALSA のドライバは、ノートに当てはまる領域を表の順に 2 つまで鳴らす。段の順に当てはまるゾーンが、それと同じ
+        progs = rom_tones.programs('yrw801')
+        self.assertEqual([(p.bank, p.prog) for p in progs], [(0, n) for n in range(128)] + [(128, 0)])
+        self.assertEqual(sum(len(p.zones) for p in progs), 631)
+        for p, (_, regions) in zip(progs, [*yrw801.MELODIC, ('', yrw801.DRUMS)]):
+            for key in range(128):
+                want = [(w, o, s, pan, t, v) for lo, hi, w, o, s, pan, t, v in regions if lo <= key <= hi][:2]
+                hits = [z for z in p.zones if z.key[0] <= key <= z.key[1]]
+                self.assertEqual([z.layer for z in hits], list(range(len(hits))), (p.prog, key))
+                got = [(z.wave, z.pitch_offset, z.key_scaling, z.pan, z.tone_attenuate, z.volume_factor) for z in hits]
+                self.assertEqual(got, want, (p.bank, p.prog, key))
+
+    def test_ram_image_carries_rom_programs(self):
+        b, _ = convert(simple([[(SAMPLE, 0)]]), 'ram')
+        rom, given = rom_tones.merge({(0, 0)}, rom_tones.programs('yrw801'))
+        self.assertEqual([(p.bank, p.prog) for p in given], [(0, 0)])
+        data = image.write(b, image.LAYOUTS['ram'], b'\0', rom)
+        major, minor, head = struct.unpack_from('<BBH', data, 0x600 + 8)
+        self.assertEqual((major, minor), (1, 1))
+        found = {}
+        for i in range(struct.unpack_from('<H', data, 0x600 + 28)[0]):
+            cid, off, length, n, stride = struct.unpack_from('<4sIIHH', data, 0x600 + head + 16 * i)
+            found[cid] = off, n
+        off, n = found[b'PROG']
+        progs = [struct.unpack_from('<HBBHH', data, off + 32 * i) for i in range(n)]
+        # SF2 の 0:0 が先頭で、ROM の 0:0 の代わり。ROM の音色は bit1 が 1
+        self.assertEqual([p[:3] for p in progs], [(0, 0, 0)] + [(0, k, 2) for k in range(1, 128)] + [(128, 0, 3)])
+        self.assertEqual(data[off + 32 + 12:off + 64], b'Bright Acoustic Pian')
+        zone_at = found[b'ZONE'][0]
+
+        def zones(p):
+            return [struct.unpack_from('<4BHhHBBbBB', data, zone_at + 16 * (p[3] + i)) for i in range(p[4])]
+        self.assertEqual({z[4] for z in zones(progs[0])}, {384})
+        # {0x14, 0x2d, {0x12c,7474,100, 0,0,0x00,0xc8,…}}
+        self.assertEqual(zones(progs[1])[0], (20, 45, 0, 127, 300, 7474, 100, 0, 200, 0, 0, 0))
+        # ドラムの最初の行 {0x18, 0x18, {0x0cb,6397,100, 3,0,0x00,0xf4,…}}
+        self.assertEqual(zones(progs[128])[0], (24, 24, 0, 127, 203, 6397, 100, 0, 244, 3, 0, 0))
+        read = image.read(bytes(0x200000) + data)
+        self.assertEqual(sum(p['rom'] for p in read['programs']), 128)
+
+    def test_rom_programs_need_the_rom_below(self):
+        b, _ = convert(simple([[(SAMPLE, 0)]]), 'rom')
+        with self.assertRaises(image.ImageError):
+            image.write(b, image.LAYOUTS['rom'], b'\0', rom_tones.programs('yrw801'))
 
 
 if __name__ == '__main__':

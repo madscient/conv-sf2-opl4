@@ -12,7 +12,7 @@ UTF-8 の JSON です。
  "sf2": "../fonts/font.sf2",
  "sf2_sha256": "…",
  "settings": { "layout": "rom", "size": 0, "bits": 12, "fit": true, "max_rate": 0, "max_layers": 0,
-               "single_velocity": false, "attenuation_scale": 0.4 },
+               "single_velocity": false, "attenuation_scale": 0.4, "rom_tones": "" },
  "presets": ["0:0", "0:48", "128:0"],
  "waves": {
   "1200-26000-9000": { "name": "Strings C4", "rate": 22050, "loop": [9000, 21000], "crossfade": 1500 }
@@ -26,7 +26,7 @@ UTF-8 の JSON です。
 | `version` | 書式の版。読む側の版より大きければ読めません |
 | `sf2` | SF2 のパス。相対パスは、このファイルのあるフォルダから数えます |
 | `sf2_sha256` | SF2 の中身の SHA-256。違うときは注意を出して続けます |
-| `settings` | 変換の指定。`sf2opl4 convert` の同じ名前のオプションと同じ意味です。`size`・`max_rate`・`max_layers` の 0 は「上限なし」 |
+| `settings` | 変換の指定。`sf2opl4 convert` の同じ名前のオプションと同じ意味です。`size`・`max_rate`・`max_layers` の 0 は「上限なし」、`rom_tones` の空の文字列は「入れない」 |
 | `presets` | 変換する音色（`バンク:番号`）。`null` なら全部 |
 | `waves` | 波形ごとの手動の指定。無い波形は自動で決めます |
 

@@ -5,13 +5,14 @@ from dataclasses import dataclass
 from . import awm
 
 MAGIC = b'OPL4AWM\x1a'
-VERSION = (1, 0)
+VERSION = (1, 1)
 BLOCK = struct.Struct('<8sBBHIIHHIHH')
 ENTRY = struct.Struct('<4sIIHH')
 PROG = struct.Struct('<HBBHHB3x20s')
 ZONE = struct.Struct('<4BHhHBBbBBx')
 WAVE = struct.Struct('<20sIBB6x')
 FLAG_DRUM = 1
+FLAG_ROM = 2
 FLAG_LOOP = 1
 DRUM_BANK = 128
 
@@ -43,10 +44,21 @@ def _align(n):
     return (n + 3) & ~3
 
 
-def overhead(layout, info, programs, zones, waves):
-    """波形データが始まる位置"""
-    return layout.block + BLOCK.size + 4 * ENTRY.size + PROG.size * programs + ZONE.size * zones \
-        + WAVE.size * waves + _align(len(info))
+@dataclass(frozen=True)
+class Overhead:
+    """(像の音色の (バンク, 番号) の列, ゾーンの数, 波形の数) から、波形データが始まる位置を出す。
+
+    計画の使い回しの鍵に入るので、値で比べられる形にしてある。
+    """
+    layout: Layout
+    info: bytes
+    rom: tuple = ()         # 一緒に入れる ROM の音色の (バンク, 番号, ゾーンの数)
+
+    def __call__(self, programs, zones, waves):
+        taken = set(programs)
+        rom = [n for bank, prog, n in self.rom if (bank, prog) not in taken]
+        return self.layout.block + BLOCK.size + 4 * ENTRY.size + PROG.size * (len(programs) + len(rom)) \
+            + ZONE.size * (zones + sum(rom)) + WAVE.size * waves + _align(len(self.info))
 
 
 def info_text(fields):
@@ -59,19 +71,25 @@ def _name(s):
     return s.encode('latin-1', 'replace')[:20]
 
 
-def write(bank, layout, info):
-    """build.Bank を像のバイト列にする"""
+def write(bank, layout, info, rom=()):
+    """build.Bank を像のバイト列にする。rom は一緒に入れる ROM の音色（build.ProgramRecord）"""
     count = len(bank.waves)
     if count > layout.waves:
         raise ImageError(f'波形が {count} 個あり、枠の {layout.waves} を超えている')
+    if any(z.wave >= layout.first_wave for p in rom for z in p.zones):
+        raise ImageError('ROM の音色の波形が、像の波形と同じ番号になる（ROM の音色を入れられるのは ram の像だけ）')
+    programs = sorted([*bank.programs, *rom], key=lambda p: (p.bank, p.prog))
+    if len({(p.bank, p.prog) for p in programs}) != len(programs):
+        raise ImageError('同じ番号の音色が 2 つある')
 
     zones, progs = [], []
-    for p in bank.programs:
+    for p in programs:
         layers = 1 + max(z.layer for z in p.zones)
-        progs.append(PROG.pack(p.bank, p.prog, FLAG_DRUM if p.bank == DRUM_BANK else 0, len(zones), len(p.zones),
-                               layers, _name(p.name)))
+        flags = (FLAG_DRUM if p.bank == DRUM_BANK else 0) | (FLAG_ROM if p.rom else 0)
+        progs.append(PROG.pack(p.bank, p.prog, flags, len(zones), len(p.zones), layers, _name(p.name)))
+        first = 0 if p.rom else layout.first_wave
         for z in p.zones:
-            zones.append(ZONE.pack(*z.key, *z.vel, layout.first_wave + z.wave, min(max(z.pitch_offset, -32768), 32767),
+            zones.append(ZONE.pack(*z.key, *z.vel, first + z.wave, min(max(z.pitch_offset, -32768), 32767),
                                    z.key_scaling, z.tone_attenuate, z.volume_factor, z.pan, z.layer, z.exclusive))
     if len(zones) > 0xFFFF:
         raise ImageError(f'ゾーンが {len(zones)} 個あり、65535 を超えている')
@@ -150,8 +168,8 @@ def read(image):
     programs = []
     for r in table[b'PROG']:
         bank, prog, flags, z, n, layers, name = PROG.unpack_from(r)
-        programs.append({'bank': bank, 'prog': prog, 'drum': bool(flags & FLAG_DRUM), 'layers': layers,
-                         'name': _text(name), 'zones': zones[z:z + n]})
+        programs.append({'bank': bank, 'prog': prog, 'drum': bool(flags & FLAG_DRUM), 'rom': bool(flags & FLAG_ROM),
+                         'layers': layers, 'name': _text(name), 'zones': zones[z:z + n]})
     waves = {}
     for i, r in enumerate(table[b'WAVE']):
         name, rate, root, flags = WAVE.unpack_from(r)

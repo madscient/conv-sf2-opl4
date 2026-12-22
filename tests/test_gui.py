@@ -220,6 +220,23 @@ class Window(unittest.TestCase):
         self.settle()
         self.assertTrue(w.plan.fits)
 
+    def test_rom_tones_only_for_ram(self):
+        w = self.w
+        self.choose((0, 0))
+        self.assertFalse(w.rom_tones_.isEnabled())
+        w.layout_.setCurrentIndex(w.layout_.findData('ram'))
+        self.settle()
+        self.assertTrue(w.rom_tones_.isEnabled())
+        plain = w.plan.limit
+        w.rom_tones_.setCurrentIndex(w.rom_tones_.findData('yrw801'))
+        self.settle()
+        self.assertEqual(w.project.settings.rom_tones, 'yrw801')
+        self.assertLess(w.plan.limit, plain)
+        w.layout_.setCurrentIndex(w.layout_.findData('rom'))
+        self.settle()
+        self.assertEqual((w.project.settings.rom_tones, w.rom_tones_.currentData(), w.rom_tones_.isEnabled()),
+                         ('', '', False))
+
     def test_save_reopen_and_export(self):
         w = self.w
         self.choose((0, 0), (128, 0))

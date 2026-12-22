@@ -24,6 +24,7 @@ AI 向けの作業メモ。作業の前に `doc/STATUS.md`（決めたこと・�
 - `sf2opl4/awm.py` — チップの式、波形ヘッダと波形データの符号化
 - `sf2opl4/resample.py` — ループを保ったまま標本化周波数を下げる
 - `sf2opl4/image.py` — 像の書き出しと読み取り。`fitom.py` — FITOM_X 用の JSON
+- `sf2opl4/rom_tones.py` — 純正 ROM の音色表を PROG・ZONE の形にする。表の `yrw801.py` は `tools/make_yrw801.py` が作る（手で直さない）
 - `tests/` — 外の道具が要らない試験。`tools/` — エミュレータで描画する確認
 - `setup.cmd`・`setup.ps1`・`setup.sh` — 利用者の環境を `.runtime/` に作る。`sf2opl4.cmd`・`sf2opl4.sh` — 起動
 
@@ -65,6 +66,7 @@ py tools/compare_player.py IMAGE --bin DIR ...
   `tools/compare_player.py` の `as_ymfm()` から、直った違いを外す。残すと、二重に打ち消して外れになる
 - 間引き（`build._reduce()`）は、手動の指定のうち「残す」「外す」だけで決める。ループや周波数の指定を見せない
 - ライセンスは MIT。openMSX など GPL のソースは、挙動を確かめるために読むだけにする。コードや表を写さない。
+  GPL と別の条件を選べるもの（Linux の yrw801.c）は、別の条件の側で受け取り、写す欄を要るものに絞る。
   ほかのソフトウェアから取り込んだら `THIRD-PARTY-NOTICES.md` に足す
 - エンベロープの式を ymfm に合わせない。ymfm の AWM は実チップの 2 倍の速さで進む（`doc/STATUS.md`）
 - SF2 と、SF2 から作った像はコミットしない（`.gitignore` 済み）。像には元の SF2 の波形が入っている

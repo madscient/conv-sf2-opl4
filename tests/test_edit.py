@@ -191,6 +191,46 @@ class ProjectFile(unittest.TestCase):
                 waves = {z['wave_index'] for q in bank['patches'] for z in q['zones']}
                 self.assertEqual(waves, {first, first + 1, first + 2})
 
+    def test_rom_tones(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'a.sf2').write_bytes(three())
+            p = Project(d / 'a.sf2', Settings(layout='ram', rom_tones='yrw801'), [(0, 0)])
+            p.open_font()
+            p.save(d / 'p.sf2opl4')
+            q, _ = Project.load(d / 'p.sf2opl4')
+            q.open_font()
+            self.assertEqual(q.settings.rom_tones, 'yrw801')
+            bank, files = q.export(q.plan(), d / 'a.bin')
+            self.assertIn('YRW801 の音色表から入れた音色: 128', bank.report)
+            self.assertIn('SF2 の音色と番号が同じなので入れなかった YRW801 の音色: 1（0:0）', bank.report)
+            read = image.read(files[0].read_bytes())
+            self.assertIn('rom_tones=yrw801', read['info'].split('\n'))
+            self.assertEqual(sum(x['rom'] for x in read['programs']), 128)
+            # FITOM_X は YRW801 の音色を自前で持つので、音色バンクには入れない
+            patches = json.loads(files[1].read_text(encoding='utf-8'))['patches']
+            self.assertEqual([x['prog'] for x in patches], [0])
+            for bad in (Settings(layout='rom', rom_tones='yrw801'), Settings(layout='ram', rom_tones='yrw802')):
+                with self.assertRaises(ProjectError):
+                    bad.frame()
+
+    def test_rom_tones_take_room(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'a.sf2').write_bytes(three())
+            p = Project(Path(d, 'a.sf2'), Settings(layout='ram'), [(0, 0)])
+            p.open_font()
+            _, files = p.export(p.plan(), Path(d, 'plain.bin'), False)
+            p.settings.size = files[0].stat().st_size + 4000
+            self.assertTrue(p.plan().fits)
+            p.settings.rom_tones = 'yrw801'
+            self.assertFalse(p.plan().fits)
+            # 周波数を下げて収めた像が、書いても枠に収まる。付随情報を数え漏らすと、書くときに溢れる
+            p.settings.fit = True
+            plan = p.plan()
+            self.assertTrue(plan.fits)
+            _, files = p.export(plan, Path(d, 'rom.bin'), False)
+            self.assertLessEqual(files[0].stat().st_size, p.settings.size)
+
     def test_rejects_other_files(self):
         with tempfile.TemporaryDirectory() as d:
             for i, text in enumerate(('{}', '[]', 'x', '{"format": "sf2opl4-project", "version": 99}')):

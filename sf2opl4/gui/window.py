@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QSlider, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from .. import awm, build, edit, image, player, sf2
+from .. import awm, build, edit, image, player, rom_tones, sf2
 from ..edit import NO_EDIT
 from ..project import SUFFIX, Project, ProjectError, Settings
 from ..rates import data_length
@@ -120,6 +120,12 @@ class MainWindow(QMainWindow):
         self.layout_ = QComboBox()
         self.layout_.addItem('純正 ROM と置き換え（512 波形）', 'rom')
         self.layout_.addItem('RAM に足す（128 波形）', 'ram')
+        self.rom_tones_ = QComboBox(enabled=False)
+        self.rom_tones_.addItem('入れない', '')
+        for name in rom_tones.TABLES:
+            self.rom_tones_.addItem(name.upper(), name)
+        self.rom_tones_.setToolTip('純正 ROM の音色表も像に入れる。像を読むソフトが、ROM の音色と足した音色を同じ表から'
+                                   '鳴らせる。RAM に足す像のときだけ選べる。SF2 の音色と番号が同じものは入れない')
         self.size_ = QComboBox()
         self.bits = QComboBox()
         for n in (8, 12, 16):
@@ -135,14 +141,15 @@ class MainWindow(QMainWindow):
         self.scale.setToolTip('SF2 に書かれた減衰に掛ける倍率。音色の間の音量の釣り合いがおかしいときは 1 を試す')
         self.fit = QCheckBox('収まらなければ自動で間引く')
         self.single = QCheckBox('ベロシティで波形を切り替えない')
-        for w in (self.layout_, self.size_, self.bits, self.layers, self.max_rate):
+        for w in (self.layout_, self.rom_tones_, self.size_, self.bits, self.layers, self.max_rate):
             w.currentIndexChanged.connect(self._settings_changed)
         self.scale.valueChanged.connect(self._settings_changed)
         for w in (self.fit, self.single):
             w.toggled.connect(self._settings_changed)
         form = QFormLayout()
-        for text, w in (('置き方', self.layout_), ('大きさの上限', self.size_), ('ビット数', self.bits),
-                        ('周波数の上限', self.max_rate), ('波形の重ね', self.layers), ('減衰の倍率', self.scale)):
+        for text, w in (('置き方', self.layout_), ('ROM の音色表', self.rom_tones_), ('大きさの上限', self.size_),
+                        ('ビット数', self.bits), ('周波数の上限', self.max_rate), ('波形の重ね', self.layers),
+                        ('減衰の倍率', self.scale)):
             form.addRow(text, w)
         form.addRow(self.fit)
         form.addRow(self.single)
@@ -468,6 +475,8 @@ class MainWindow(QMainWindow):
         s = self.project.settings
         self._loading = True
         self.layout_.setCurrentIndex(self.layout_.findData(s.layout))
+        self.rom_tones_.setCurrentIndex(max(self.rom_tones_.findData(s.rom_tones), 0))
+        self.rom_tones_.setEnabled(image.LAYOUTS[s.layout].first_wave > 0)
         self._fill_sizes()
         for w, v in ((self.bits, s.bits), (self.layers, s.max_layers), (self.max_rate, s.max_rate)):
             if w.findData(v) < 0:
@@ -496,7 +505,12 @@ class MainWindow(QMainWindow):
             s.layout = self.layout_.currentData()
             self._loading = True
             self._fill_sizes()
+            ram = image.LAYOUTS[s.layout].first_wave > 0
+            if not ram:
+                self.rom_tones_.setCurrentIndex(0)
+            self.rom_tones_.setEnabled(ram)
             self._loading = False
+        s.rom_tones = self.rom_tones_.currentData()
         s.size, s.bits = self.size_.currentData(), self.bits.currentData()
         s.max_layers, s.max_rate = self.layers.currentData(), self.max_rate.currentData()
         s.attenuation_scale = round(self.scale.value(), 2)

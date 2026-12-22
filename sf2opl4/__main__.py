@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import build, image, sf2
+from . import build, image, rom_tones, sf2
 from .project import SUFFIX, Project, ProjectError, Settings
 from .zones import MAX_LAYERS
 
@@ -33,7 +33,7 @@ def _from_arguments(a):
     p = Project(Path(a.input), Settings(
         layout=a.layout or 'rom', size=a.size or 0, bits=a.bits or 12, fit=a.fit, max_rate=a.max_rate or 0,
         max_layers=a.max_layers or 0, single_velocity=a.single_velocity,
-        attenuation_scale=0.4 if a.attenuation_scale is None else a.attenuation_scale))
+        attenuation_scale=0.4 if a.attenuation_scale is None else a.attenuation_scale, rom_tones=a.rom_tones or ''))
     font = p.open_font()
     if a.presets:
         for bank, lo, hi in a.presets:
@@ -47,7 +47,7 @@ def _from_arguments(a):
 def convert(a):
     if Path(a.input).suffix.lower() == SUFFIX:
         given = [k for k in ('layout', 'size', 'presets', 'fit', 'bits', 'max_rate', 'max_layers', 'single_velocity',
-                             'attenuation_scale') if getattr(a, k)]
+                             'attenuation_scale', 'rom_tones') if getattr(a, k)]
         if given:
             raise ProjectError('プロジェクトを変換するときは、' + '・'.join('--' + k.replace('_', '-') for k in given)
                                + ' を付けられない（プロジェクトの指定を使う）')
@@ -85,13 +85,15 @@ def dump(a):
           f'波形 {d["wave_count"]}（番号 {d["first_wave"]}〜）、付随情報 {d["block_size"]} バイト')
     print(d['info'][:400])
     for p in d['programs']:
-        print(f'\n{p["bank"]}:{p["prog"]} {p["name"]}{" [ドラム]" if p["drum"] else ""}')
+        print(f'\n{p["bank"]}:{p["prog"]} {p["name"]}{" [ドラム]" if p["drum"] else ""}{" [純正 ROM]" if p["rom"] else ""}')
         for z in p['zones']:
-            w = d['waves'][z['wave']]
+            # 純正 ROM の音色の波形は像の外にあるので、説明もヘッダも無い
+            w = d['waves'].get(z['wave'])
+            wave = f'({w["name"]}, {w["rate"]}Hz, {w["bits"]}bit, {w["length"]}/{w["loop"]})' if w else '(純正 ROM)'
             print(f'  段{z["layer"]} ノート{z["key"][0]}-{z["key"][1]} ベロシティ{z["vel"][0]}-{z["vel"][1]}'
-                  f' 波形{z["wave"]}({w["name"]}, {w["rate"]}Hz, {w["bits"]}bit, {w["length"]}/{w["loop"]})'
+                  f' 波形{z["wave"]}{wave}'
                   f' 音程{z["pitch_offset"]}/{z["key_scaling"]}% 音量{z["tone_attenuate"]}/{z["volume_factor"]}'
-                  f' 定位{z["pan"]:+d} 排他{z["exclusive"]} EG {w["regs"].hex(" ")}')
+                  f' 定位{z["pan"]:+d} 排他{z["exclusive"]}' + (f' EG {w["regs"].hex(" ")}' if w else ''))
 
 
 def main():
@@ -118,6 +120,9 @@ def main():
     c.add_argument('--single-velocity', action='store_true', help='ベロシティによる波形の切り替えをやめる')
     c.add_argument('--attenuation-scale', type=float, metavar='倍率',
                    help='SF2 の initialAttenuation に掛ける倍率。既定は 0.4（E-mu の音源と同じ扱い）。規格の文面どおりは 1')
+    c.add_argument('--rom-tones', choices=list(rom_tones.TABLES),
+                   help='純正 ROM の音色表も付随情報に入れる（--layout ram のときだけ）。yrw801: MoonSound などの YRW801 の GM の音色。'
+                        'SF2 の音色と番号が同じものは入れない')
     c.add_argument('--no-json', action='store_true', help='FITOM_X 用の samplezonebank.json を書かない')
     c.set_defaults(run=convert)
 

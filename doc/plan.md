@@ -122,7 +122,7 @@ RAM に足す像には、純正 ROM（YRW801）の音色表も入れられる。
 - **FITOM_X：Windows で、音色バンク・像・カタログのパスに日本語があると無音になるか異常終了する件は、`26b08ec` で
   直った。** 確認済み（`fitom_render` で、日本語を 1 か所ずつ入れて、直す前は落ちるか無音、直した後はどれも鳴る）。
   Windows 10 のバージョン 1903 以降が要ることは、FITOM_X の側から聞いた（Microsoft の文書による）
-- **FITOM_X：YRW801 の GM の音色バンクで、7 音色の 2 つ目の重ねに 1 つ目の値が入っている。確認済み。まだ伝えていない。**
+- **FITOM_X：YRW801 の GM の音色バンクで、7 音色の 2 つ目の重ねに 1 つ目の値が入っている。確認済み。2026-12-23 に FITOM_X のセッションへ伝えた。**
   `config/profiles/opl4awm_yrw801_gm.samplezonebank.json`（`be55767`）。同じ鍵域・同じ波形の領域が 2 つある音色
   （Honky-Tonk Piano、Synth Strings 2、Square Lead、Sawtooth Lead、Sweep Pad、Bird Tweet、Applause）の 43 ゾーン。
   yrw801.c の値を、波形番号と鍵域で突き合わせて入れたため、2 つ目にも 1 つ目が当たったと見える（FITOM_X の

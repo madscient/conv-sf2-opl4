@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-AI 向けの作業メモ。作業の前に `doc/STATUS.md`（決めたこと・確度・見送ったこと）を読む。
+AI 向けの作業メモ。作業の前に `doc/plan.md`（決めたこと・確度・見送ったこと）を読む。
 
 ## 文書の役割
 
@@ -9,7 +9,7 @@ AI 向けの作業メモ。作業の前に `doc/STATUS.md`（決めたこと・�
 | `README.md` | 使い方。経緯は書かない | ツールを使う人 |
 | `doc/format.md` | 像の書式の仕様（正本） | 像を鳴らすソフトウェアを作る人 |
 | `doc/project.md` | プロジェクトファイルの書式の仕様（正本） | 手で書く人、別のツールを作る人 |
-| `doc/STATUS.md` | 決定と前提、確度、見送った案、よそのリポジトリへの気づき | AI |
+| `doc/plan.md` | 決定と前提、確度、見送った案、よそのリポジトリへの気づき | AI |
 
 ## 構成
 
@@ -62,12 +62,12 @@ py tools/compare_player.py IMAGE --bin DIR ...
 
 ## 気をつけること
 
-- ymfm の AWM の誤り（`doc/STATUS.md`）が直った版の YMFMEngine を使うときは、`tools/render.py` の `chip_speed` と
+- ymfm の AWM の誤り（`doc/plan.md`）が直った版の YMFMEngine を使うときは、`tools/render.py` の `chip_speed` と
   `tools/compare_player.py` の `as_ymfm()` から、直った違いを外す。残すと、二重に打ち消して外れになる
 - 間引き（`build._reduce()`）は、手動の指定のうち「残す」「外す」だけで決める。ループや周波数の指定を見せない
 - ライセンスは MIT。openMSX など GPL のソースは、挙動を確かめるために読むだけにする。コードや表を写さない。
   GPL と別の条件を選べるもの（Linux の yrw801.c）は、別の条件の側で受け取り、写す欄を要るものに絞る。
   ほかのソフトウェアから取り込んだら `THIRD-PARTY-NOTICES.md` に足す
-- エンベロープの式を ymfm に合わせない。ymfm の AWM は実チップの 2 倍の速さで進む（`doc/STATUS.md`）
+- エンベロープの式を ymfm に合わせない。ymfm の AWM は実チップの 2 倍の速さで進む（`doc/plan.md`）
 - SF2 と、SF2 から作った像はコミットしない（`.gitignore` 済み）。像には元の SF2 の波形が入っている
 - 参照元のリポジトリ（FITOM_X、FITOM_staging、YMEngine、FMEngineTest、FitomEmuIF）のファイルは書き換えない

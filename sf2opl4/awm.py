@@ -1,7 +1,7 @@
 """YMF278B (OPL4) の AWM 部の数値の式と、波形ヘッダ・波形データの符号化。
 
 レジスタの意味と LFO の表は ymfm（BSD 3-Clause、THIRD-PARTY-NOTICES.md）に従う。ただし、ymfm の AWM は
-エンベロープが実チップの 2 倍の速さで進むので、速さはそちらに合わせてはならない（doc/STATUS.md）。
+エンベロープが実チップの 2 倍の速さで進むので、速さはそちらに合わせてはならない（doc/plan.md）。
 """
 import math
 
